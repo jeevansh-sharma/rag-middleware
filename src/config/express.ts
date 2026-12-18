@@ -10,6 +10,7 @@ import authroutes from '../routes/v1/auth';
 import dashboardRoutes from '../routes/v1/profile'
 import documentRoutes from '../routes/v1/document'
 import collectionsRoutes from '../routes/v1/collections'
+import progressRoutes from '../routes/v1/internalIngestion'
 import ingestionRoutes from '../routes/v1/ingestion'
 import cors from 'cors';
 import cookieParser from 'cookie-parser';
@@ -49,4 +50,5 @@ app.use("/middleware/v1/auth/api", authroutes);
 app.use("/middleware/v1/usage/api",dashboardRoutes)
 app.use("/middleware/v1/documents/api",documentRoutes)
 app.use("/middleware/v1/collections/api",collectionsRoutes);
+app.use("/internal",progressRoutes)
 export default app;

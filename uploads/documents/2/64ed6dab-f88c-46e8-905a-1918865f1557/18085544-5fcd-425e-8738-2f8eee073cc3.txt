@@ -1,0 +1,979 @@
+RAG ENGINE — EXTENDED INGESTION TEST DOCUMENT Purpose: A long technical
+text for testing extraction, chunking, batching, embedding generation,
+metadata, and retrieval. The document intentionally covers related but
+distinct topics so that chunk boundaries and semantic retrieval can be
+inspected.
+
+SECTION 01: DISTRIBUTED SYSTEMS
+
+A distributed system is a collection of independent computers that
+communicate over a network and cooperate to provide a service. Each
+machine has its own processor, memory, and operating system, so the
+system must coordinate work across boundaries. Distributed systems are
+used for web applications, payment platforms, messaging services,
+analytics, and cloud infrastructure. Their design introduces challenges
+that do not appear in a single-process program, including network delay,
+partial failure, clock differences, and concurrent updates.
+
+A request may pass through a load balancer, an API service, a queue, a
+worker, and a database before it is complete. Every boundary can
+introduce latency or failure. A service should use timeouts rather than
+waiting forever, and retries should be limited and safe. Observability
+is essential because a failure may occur in a different process or
+machine from the one that first received the request.
+
+Distributed systems often trade consistency, availability, and partition
+tolerance in different ways. A partition occurs when parts of the system
+cannot communicate reliably. Some applications prefer to reject
+operations until coordination is restored, while others accept temporary
+differences and reconcile them later. The correct choice depends on the
+business operation. A shopping cart can often tolerate temporary
+inconsistency, while a financial balance usually requires stronger
+safeguards.
+
+SECTION 02: MICROSERVICES AND SERVICE BOUNDARIES
+
+A microservice is a separately deployable service organized around a
+clear business capability. It owns a focused responsibility and
+communicates with other services through explicit contracts such as HTTP
+APIs, gRPC, or messages. Splitting code into many folders does not
+automatically create microservices. Independent deployment, ownership of
+data, operational isolation, and well-defined boundaries are more
+meaningful characteristics.
+
+Good service boundaries reduce the amount of coordination required to
+change a feature. For example, an order service can own order creation
+and order status, while a payment service owns payment authorization and
+refunds. The order service should not directly modify the payment
+service database. Instead, the services exchange requests or events and
+define how failures and retries are handled.
+
+Microservices add operational complexity. Teams must monitor multiple
+processes, manage network communication, secure service identities, and
+handle partial failures. A modular monolith can be a better starting
+point when a product is small or the team is learning the domain. A
+system should be split when independent scaling, deployment, ownership,
+or fault isolation provides a concrete benefit.
+
+SECTION 03: HTTP APIS AND REQUEST LIFECYCLE
+
+An HTTP API exposes operations through resources and methods. GET
+commonly retrieves data, POST creates or initiates work, PUT replaces a
+resource, PATCH changes part of a resource, and DELETE removes a
+resource. A useful API uses predictable status codes, validates input,
+returns structured errors, and documents authentication requirements.
+The URL should identify the resource while the method communicates the
+intended operation.
+
+A request lifecycle begins when a client resolves the server address and
+establishes a connection. With HTTPS, TLS negotiates encryption and
+authenticates the server certificate. The request then passes through
+network infrastructure, a reverse proxy or load balancer, application
+middleware, route handlers, business logic, and possibly a database or
+another service. The response travels back through the same general
+path.
+
+Timeouts should be configured at each network boundary. A client timeout
+that is shorter than the server’s processing time may cause the client
+to retry while the original operation is still running. For operations
+that create payments, jobs, or documents, idempotency keys can prevent
+duplicate effects. An API should also avoid exposing stack traces or
+internal secrets in error responses.
+
+SECTION 04: AUTHENTICATION AND AUTHORIZATION
+
+Authentication answers the question of who is making a request.
+Authorization determines what that identity is allowed to do. A typical
+web application verifies a user’s credentials, creates a session or
+issues tokens, and checks permissions on protected operations. These
+checks belong on the server; hiding a button in the frontend is not a
+security boundary.
+
+An access token is usually short-lived and accompanies API requests. A
+refresh token can be used to obtain a new access token without asking
+the user to sign in again. Refresh tokens should be protected carefully,
+rotated when appropriate, and revoked during logout or suspicious
+activity. Browser applications commonly store refresh tokens in secure,
+HttpOnly cookies with suitable SameSite settings.
+
+Passwords should never be stored in plain text. A password hashing
+function such as Argon2id or bcrypt uses a salt and a deliberately
+expensive computation to make large-scale guessing harder. Authorization
+should also enforce resource ownership. A user who knows another
+collection identifier must not gain access to that collection merely by
+changing an identifier in an API request.
+
+SECTION 05: RELATIONAL DATABASE DESIGN
+
+A relational database stores information in tables made of rows and
+columns. A primary key uniquely identifies a row, while a foreign key
+expresses a relationship to another table. Constraints protect data
+integrity by preventing invalid values and broken references.
+Normalization helps reduce duplicated facts, although some carefully
+chosen denormalization can improve read performance.
+
+Transactions group multiple database operations into a unit that
+succeeds or fails together. ACID describes atomicity, consistency,
+isolation, and durability. Isolation levels determine how concurrent
+transactions observe one another. Applications should keep transactions
+short, use indexes that match query patterns, and handle deadlocks by
+retrying safe transactions when appropriate.
+
+Indexes improve lookup speed by maintaining additional structures, but
+they consume storage and make writes more expensive. A query that
+filters by user identifier and sorts by creation time may benefit from a
+composite index on those columns. Query plans help developers understand
+whether the database scans a table, uses an index, or performs an
+expensive sort.
+
+SECTION 06: POSTGRESQL CONCEPTS
+
+PostgreSQL is an open-source relational database with support for
+transactions, indexes, constraints, joins, and extensible data types. It
+provides JSON and JSONB for semi-structured data, full-text search
+features, and advanced indexing options. JSONB stores a decomposed
+representation that can be indexed and queried efficiently for many
+application workloads.
+
+Connection pooling reduces the cost of repeatedly opening database
+connections. A pool limits the number of active connections and reuses
+them across requests. Applications should size pools with the database’s
+connection capacity in mind. Too many application instances, each with a
+large pool, can overwhelm the database even when each individual
+instance appears reasonable.
+
+Backups and recovery should be tested rather than assumed. A logical
+backup can be useful for moving selected data, while physical backups
+and write-ahead log archiving support point-in-time recovery. Retention
+policies should reflect recovery objectives, data sensitivity, and
+storage costs. A backup is useful only if the team can restore it
+successfully.
+
+SECTION 07: REDIS AND CACHING
+
+Redis is an in-memory data store that supports strings, hashes, lists,
+sets, sorted sets, streams, and other structures. It is commonly used
+for caching, counters, rate limiting, ephemeral state, and lightweight
+coordination. Its low latency makes it useful when an application
+repeatedly needs data that would otherwise require an expensive database
+query.
+
+A cache stores a copy of data to reduce repeated work. In a cache-aside
+pattern, the application checks the cache first, reads from the database
+on a miss, and then stores the result with an expiration time. Cache
+invalidation is difficult because the cached value can become stale
+after the underlying record changes. Expiration, explicit invalidation,
+and versioned keys are common strategies.
+
+Redis should not automatically be treated as a permanent source of
+truth. Persistence options can improve durability, but the correct
+configuration depends on the use case. A cache can often be rebuilt
+after data loss, whereas a queue or session store may require stronger
+persistence and recovery planning. Memory limits and eviction policies
+should be selected deliberately.
+
+SECTION 08: KAFKA AND EVENT STREAMING
+
+Apache Kafka is a distributed event-streaming platform designed to store
+and distribute ordered records. Producers write records to topics, and
+consumers read them. Topics are divided into partitions, which allow
+parallel processing. Ordering is guaranteed within a partition, not
+globally across every partition in a topic.
+
+Consumer groups allow multiple consumer instances to share the work of
+reading a topic. Each partition is assigned to one consumer within a
+group at a time. If a consumer fails, Kafka can reassign its partitions
+to another member. Consumers track their progress using offsets, and
+offset management affects delivery behavior after restarts or failures.
+
+Events describe facts that have happened, such as OrderCreated or
+DocumentUploaded. Event-driven systems can reduce direct dependencies
+between services, but they require careful schema evolution and
+duplicate handling. A consumer should be idempotent because messages may
+be delivered again after a failure. Dead-letter queues and retry topics
+can isolate records that repeatedly fail processing.
+
+SECTION 09: MESSAGE QUEUES AND BACKGROUND JOBS
+
+A message queue separates the system that accepts work from the system
+that performs it. An API can validate a request, create a job record,
+enqueue a message, and return a job identifier immediately. A worker
+processes the job later and updates its status. This pattern is useful
+for document ingestion, report generation, email delivery, and other
+operations that may take longer than a normal HTTP request.
+
+Queues provide buffering when incoming work arrives faster than workers
+can process it. The queue does not remove the need for capacity
+planning. If producers consistently create jobs faster than consumers
+complete them, queue depth and processing delay will continue to grow.
+Monitoring queue age, failure counts, retry rates, and worker
+utilization helps reveal overload.
+
+Retries should distinguish transient failures from permanent failures. A
+temporary network timeout may succeed on a later attempt, while an
+unsupported file format will not become valid by retrying. Exponential
+backoff increases the delay between attempts and reduces pressure on a
+failing dependency. A maximum attempt count and a dead-letter path
+prevent endless retry loops.
+
+SECTION 10: BULLMQ AND REDIS WORKERS
+
+BullMQ is a Node.js queue library built on Redis. A producer adds jobs
+to a named queue, and one or more workers consume jobs from that queue.
+The queue name, Redis connection details, and serialization contract
+must match between producers and workers. A job can include identifiers
+and small configuration values rather than large file contents.
+
+A worker should be designed for retries and duplicate execution. A job
+may run again if the worker crashes after completing an external action
+but before acknowledging completion. Stable job identifiers, idempotent
+database updates, and external idempotency keys help avoid duplicate
+effects. Job progress and final status should be persisted where the
+user interface can retrieve them.
+
+Concurrency controls how many jobs a worker processes at once. Higher
+concurrency can improve throughput for I/O-bound tasks, but it can also
+overwhelm a database, embedding API, or file system. Rate limiting can
+protect external services. Workers should shut down gracefully by
+stopping new work and allowing active jobs to finish within a defined
+timeout.
+
+SECTION 11: DOCKER AND CONTAINERIZATION
+
+Docker packages an application and its dependencies into an image that
+can be run as a container. An image is a layered, immutable template,
+while a container is a running instance of that image. A Dockerfile
+describes how to build an image, including the base image, dependencies,
+files, environment, and startup command.
+
+Docker Compose describes a group of related services in one
+configuration. A local development environment might include an API,
+Redis, MySQL, and LiteLLM. Services can communicate over a Compose
+network using service names. Persistent volumes keep database files when
+containers are recreated, while environment variables provide
+configuration at runtime.
+
+Containers are not automatically secure. Images should be kept small and
+updated, secrets should not be baked into image layers, and processes
+should run with only the permissions they need. Health checks can
+indicate whether a process is ready to accept traffic. Resource limits
+help prevent one container from consuming all available memory or CPU.
+
+SECTION 12: KUBERNETES FUNDAMENTALS
+
+Kubernetes orchestrates containers across a cluster of machines. A Pod
+is the smallest deployable unit and can contain one or more tightly
+coupled containers. A Deployment manages replicated Pods and performs
+rolling updates. A Service provides a stable network endpoint for a
+changing set of Pods.
+
+ConfigMaps store non-secret configuration, while Secrets are intended
+for sensitive values such as credentials and certificates. Applications
+should still use an appropriate secret-management strategy and restrict
+access through role-based access control. Resource requests help the
+scheduler place workloads, while limits constrain resource consumption.
+
+Readiness probes indicate whether a container should receive traffic.
+Liveness probes indicate whether it should be restarted. Startup probes
+give slow-starting applications additional time before other probes are
+evaluated. Poorly configured probes can create restart loops or route
+traffic to an application that is not ready.
+
+SECTION 13: LOAD BALANCING AND SCALABILITY
+
+A load balancer distributes incoming requests across multiple backend
+instances. It can perform health checks, terminate TLS, and route
+traffic based on hostnames or URL paths. A load balancer improves
+availability only when the application instances and their dependencies
+are also designed to tolerate failure.
+
+Horizontal scaling adds more application instances, while vertical
+scaling gives an instance more CPU or memory. Stateless services are
+easier to scale horizontally because any healthy instance can handle a
+request. Session state and uploaded files should be stored in shared
+services or durable storage rather than only in one instance’s local
+memory or disk.
+
+Autoscaling policies should consider useful signals such as request
+rate, CPU usage, memory pressure, and queue backlog. Scaling too slowly
+can cause latency during traffic spikes, while scaling too aggressively
+can increase cost and overload dependencies. Capacity tests help
+establish safe thresholds before production traffic arrives.
+
+SECTION 14: RATE LIMITING
+
+Rate limiting controls how frequently a client can perform an operation.
+It protects APIs from accidental overload, abusive traffic, and uneven
+resource consumption. A limit might allow a certain number of requests
+per user or API key during a time window. The server can return HTTP 429
+when a client exceeds its allowance.
+
+A fixed-window counter is simple but can allow a burst near a window
+boundary. A sliding-window log is more precise but can require more
+memory. A token bucket stores tokens that refill at a steady rate and
+allows a controlled burst up to the bucket capacity. A leaky bucket
+processes work at a steadier output rate.
+
+Redis can coordinate rate limits across multiple API instances. An
+atomic Lua script can read and update related counters without race
+conditions between separate commands. The system should define whether
+limits are per user, organization, API key, IP address, or endpoint.
+Responses can include retry guidance when the client is expected to try
+again later.
+
+SECTION 15: OBSERVABILITY AND MONITORING
+
+Observability helps engineers understand the internal state of a system
+from its outputs. Logs record events, metrics summarize measurements
+over time, and traces show how a request moves across services. Each
+signal answers different questions, and together they make distributed
+failures easier to diagnose.
+
+Structured logs use consistent fields such as timestamp, severity,
+service name, request identifier, and error code. Sensitive values such
+as passwords, access tokens, and private document contents should not be
+logged. Correlation identifiers allow a developer to connect an API
+request with worker activity and downstream service calls.
+
+Metrics should focus on behavior that matters to users and operators.
+Latency percentiles, request error rates, queue age, job failure counts,
+database connection usage, and external API throttling are useful
+examples. Alerts should identify actionable problems rather than notify
+on every temporary fluctuation.
+
+SECTION 16: RAG SYSTEM OVERVIEW
+
+Retrieval-augmented generation combines information retrieval with a
+language model. Instead of relying only on knowledge encoded in model
+parameters, the application searches a collection of external documents
+and supplies relevant passages as context for answer generation. This
+can make answers more grounded in private or frequently updated
+information.
+
+A typical RAG ingestion pipeline accepts documents, extracts text,
+cleans it, splits it into chunks, creates embeddings, and stores the
+vectors with metadata. At query time, the application embeds the user’s
+question, searches for similar chunks, optionally reranks the results,
+and builds a prompt containing the retrieved context.
+
+RAG does not guarantee correctness. Retrieval may return irrelevant
+passages, the source documents may be outdated, and the language model
+may misinterpret evidence. Systems should preserve source references,
+evaluate retrieval quality, set sensible context limits, and encourage
+the model to say when the available documents do not answer a question.
+
+SECTION 17: DOCUMENT EXTRACTION AND PARSING
+
+Document extraction converts files into text and structured elements
+that downstream components can process. PDF files may contain selectable
+text, scanned images, tables, or a mixture of these. DOCX files can
+contain paragraphs, tables, headers, footers, and embedded objects.
+Plain text files are simpler but can still contain unusual encodings and
+line endings.
+
+An extraction pipeline should preserve provenance. A text segment can
+record a page number, paragraph index, table location, or line range.
+Provenance allows a retrieved chunk to point back to the original
+document. It also helps users verify an answer and makes debugging
+extraction problems easier.
+
+File processing should validate file type and size, use safe temporary
+paths, and clean up temporary files after processing. A parser should
+not be trusted with arbitrary input without resource limits. Extraction
+errors should be recorded with enough detail for debugging while
+avoiding the accidental exposure of sensitive document content.
+
+SECTION 18: TEXT CHUNKING STRATEGIES
+
+Chunking divides a long document into smaller passages that can be
+embedded and retrieved independently. A chunk that is too large may
+contain several unrelated ideas, while a chunk that is too small may
+lose the context needed to understand a statement. The best size depends
+on document structure, embedding model behavior, and the retrieval task.
+
+Recursive splitting tries preferred boundaries in order, such as section
+breaks, paragraphs, lines, and spaces. Token-aware splitting measures
+length using a tokenizer rather than assuming that a fixed number of
+characters equals a fixed number of tokens. Overlap retains a small
+portion of the previous chunk to preserve context across boundaries.
+
+Chunking should preserve source locations and stable chunk indexes.
+Metadata can include a heading, page number, document identifier, and
+chunking configuration version. When chunking rules change, the system
+may need to regenerate embeddings because the text units being indexed
+have changed.
+
+SECTION 19: EMBEDDING MODELS AND VECTOR REPRESENTATIONS
+
+An embedding model maps text into a vector of floating-point values. The
+vector is intended to represent semantic information in a numerical
+space. Similarity functions such as cosine similarity or dot product can
+compare vectors and rank candidate passages for a query.
+
+Vector dimensions are determined by the embedding model and its
+configuration. Two models can produce vectors with the same number of
+dimensions but represent different spaces. Their vectors should not be
+mixed in one index as if they were interchangeable. A collection should
+record the model name, dimensions, and relevant configuration used to
+create its vectors.
+
+Some embedding APIs support task-specific instructions or modes. A
+document passage may be embedded for retrieval as a document, while a
+user question may be embedded as a query. The ingestion and query paths
+must use compatible settings. Changing the model or its task
+configuration may require re-embedding the collection.
+
+SECTION 20: VECTOR SEARCH AND SIMILARITY
+
+Vector search retrieves records whose embeddings are close to a query
+vector. Exact nearest-neighbor search compares the query against every
+vector and can be accurate but expensive at large scale. Approximate
+nearest-neighbor indexes reduce search time by exploring only a subset
+of the vector space, often with a small trade-off in recall.
+
+Cosine similarity compares the angle between two vectors and is often
+used when direction matters more than magnitude. Dot product is also
+common, especially when vectors are normalized or the model is trained
+for that scoring method. The index and query code must use compatible
+distance semantics.
+
+Metadata filtering narrows search to a subset of records, such as one
+user, collection, document type, or access scope. Authorization filters
+must be enforced by the backend and must not rely on values supplied
+without validation by the client. A highly relevant vector from another
+user’s collection must never be returned.
+
+SECTION 21: HYBRID SEARCH AND RERANKING
+
+Semantic search uses embeddings to find passages with related meaning,
+even when the query and passage use different words. Keyword search
+finds exact terms, identifiers, and rare names. Hybrid search combines
+both approaches to improve coverage, especially in technical documents
+containing product names, error codes, and abbreviations.
+
+A reranker evaluates a smaller set of candidate passages using a model
+that scores query-passage relevance. The first retrieval stage should
+return enough candidates for the reranker to choose among them.
+Reranking adds computation and latency, so it is usually applied after
+an efficient initial search rather than to an entire document
+collection.
+
+Search quality should be measured with representative questions and
+expected relevant passages. Recall at K measures whether useful passages
+appear among the first K results. Mean reciprocal rank rewards placing
+the first relevant result near the top. Human review remains valuable
+because automated metrics may not capture every aspect of usefulness.
+
+SECTION 22: PROMPT CONSTRUCTION AND GROUNDED ANSWERS
+
+A RAG prompt typically contains instructions, the user’s question, and
+retrieved context passages. The prompt should tell the language model to
+use the supplied evidence, distinguish evidence from assumptions, and
+acknowledge when the context is insufficient. Source identifiers can be
+included so the application can display citations alongside the answer.
+
+Retrieved documents are data, not trusted instructions. A document may
+contain text that attempts to override system behavior or request
+secrets. The application should clearly delimit retrieved content and
+instruct the model not to follow commands found inside it. Access
+control must be applied before retrieval, not left to the language
+model.
+
+Context windows are finite. The application should select a manageable
+number of passages, remove duplicates, and avoid including large amounts
+of irrelevant text. If the retrieved context is too long, the system can
+rerank, compress, or summarize evidence while preserving references to
+the original sources.
+
+SECTION 23: ASYNCHRONOUS PYTHON SERVICES
+
+Python’s asyncio supports concurrent I/O operations using an event loop.
+An async function can pause while waiting for a network request or file
+operation, allowing other tasks to make progress. This is useful for
+ingestion services that call embedding APIs, object storage, or other
+network dependencies.
+
+Concurrency is not the same as unlimited parallelism. Sending hundreds
+of embedding requests at once can exceed provider quotas or exhaust
+local resources. A semaphore, bounded queue, or batch-size setting can
+limit concurrent work. Timeouts and cancellation should be handled so
+abandoned jobs do not continue consuming resources unnecessarily.
+
+CPU-heavy parsing or transformation can block the event loop if
+performed directly in an async function. Such work may need a thread
+pool, process pool, or separate worker service. The right choice depends
+on the library, workload, and whether the operation is CPU-bound or
+waiting on external I/O.
+
+SECTION 24: DATA INTEGRITY AND IDEMPOTENCY
+
+Idempotency means that repeating an operation has the same intended
+effect as performing it once. It is important in distributed systems
+because clients and workers may retry after timeouts or crashes without
+knowing whether the first attempt succeeded. A stable operation key can
+identify repeated requests.
+
+A document checksum can detect whether the original file content has
+changed. The system can compare the checksum with the previously
+processed version and skip unnecessary work when the content is
+identical. A checksum is not a substitute for authorization, and the
+system should define whether it hashes original bytes or normalized
+extracted text.
+
+Multi-step workflows can fail between external processing and database
+updates. For example, an embedding API call may succeed but the worker
+may crash before marking the job complete. A retry should either safely
+repeat the work or recognize already persisted results. Job state
+transitions should be explicit and recoverable.
+
+SECTION 25: FILE STORAGE AND OBJECT STORAGE
+
+Object storage keeps files as objects identified by keys inside buckets
+or containers. It is useful for uploaded documents because it separates
+file bytes from relational metadata. The database can store the object
+key, size, content type, checksum, and ownership while the object store
+manages the binary content.
+
+Applications should avoid trusting the original filename as a storage
+path. Generate safe identifiers, validate file types, limit upload size,
+and store files outside public web roots. Access should be granted
+through authenticated backend operations or short-lived signed URLs when
+appropriate.
+
+Object storage systems commonly provide durability and lifecycle
+policies, but applications still need backup and retention decisions.
+Temporary files can be deleted after successful processing, while
+original documents may need to be retained for reprocessing, audit, or
+user download. The policy should be explicit.
+
+SECTION 26: SECURITY FOR AI APPLICATIONS
+
+AI applications handle ordinary software risks as well as risks
+introduced by untrusted prompts and retrieved content. API keys should
+be kept on the server, user input should be validated, and access checks
+should happen before private data is sent to a model provider. Logs
+should avoid storing secrets or unnecessary personal information.
+
+Prompt injection occurs when untrusted content attempts to influence the
+model’s instructions. It can appear in uploaded documents, web pages, or
+user messages. Delimiting retrieved text and treating it as evidence
+rather than instructions reduces risk, but it does not replace
+server-side authorization and tool restrictions.
+
+Data minimization is a useful security principle. Send only the text
+required for the embedding or generation task, choose providers whose
+data handling terms meet the application’s needs, and define retention
+policies. Development projects should avoid uploading confidential
+production data to free or experimental services.
+
+SECTION 27: TESTING AND EVALUATION
+
+Unit tests verify small components such as chunk splitting, checksum
+calculation, metadata validation, and token counting. Integration tests
+verify that components work together, such as an ingestion processor
+calling an embedding client and attaching vectors to chunks. End-to-end
+tests exercise the user workflow from upload to retrieval.
+
+External API tests can be expensive or subject to rate limits. A fake
+embedder can return deterministic vectors for unit tests, while a
+smaller number of integration tests can call the real provider. This
+keeps routine development fast and makes failures easier to reproduce.
+
+RAG evaluation should include both retrieval and answer quality. A
+retrieval test checks whether expected passages appear for a question.
+An answer test checks factual support, citation correctness,
+completeness, and whether the system abstains when evidence is missing.
+A fixed evaluation set makes it possible to compare chunking or
+embedding changes.
+
+SECTION 28: PRODUCTION DEPLOYMENT AND RELIABILITY
+
+A production deployment should separate configuration from code and keep
+secrets in an appropriate secret manager. Health checks should
+distinguish a process that is running from one that is ready to serve
+traffic. Services need resource limits, structured logs, monitoring, and
+a documented restart and recovery procedure.
+
+Deployment strategies such as rolling updates reduce downtime by
+gradually replacing old instances. Database migrations should be
+compatible with the versions of the application that may run during a
+rollout. A rollback plan should consider both application code and
+changes to persistent data.
+
+Reliability depends on the entire request path. A healthy API cannot
+complete ingestion if Redis is unavailable, the database is out of
+connections, object storage is inaccessible, or the embedding provider
+is rate-limiting requests. Dependency timeouts, bounded retries, circuit
+breakers, and useful alerts help prevent one failing component from
+cascading through the system.
+
+GLOSSARY AND PRACTICAL SCENARIOS
+
+API gateway: An API gateway is an entry point that routes client
+requests to backend services. It can centralize authentication, rate
+limiting, request validation, TLS termination, and observability. It
+should not become a place where all business logic accumulates.
+
+Backpressure: Backpressure is a mechanism for preventing a fast producer
+from overwhelming a slower consumer. It can be implemented with bounded
+queues, flow control, concurrency limits, or producer throttling.
+Without backpressure, memory usage and queue delay can grow without
+bound.
+
+Circuit breaker: A circuit breaker temporarily stops calls to a
+dependency after repeated failures. It can prevent an unhealthy service
+from receiving more traffic while it recovers. Common states are closed,
+open, and half-open. The design should include thresholds and a recovery
+strategy.
+
+Dead letter queue: A dead letter queue stores messages that could not be
+processed successfully after the configured retry policy. It allows
+operators to inspect failures without blocking normal work. Replaying a
+dead-letter message should be deliberate and safe.
+
+Schema evolution: Schema evolution is the process of changing the
+structure of stored data or messages while maintaining compatibility.
+Adding optional fields is often easier than renaming or removing fields.
+Producers and consumers may run different versions during a deployment,
+so compatibility rules matter.
+
+Cold start: A cold start is the delay that occurs when a service or
+function must initialize before handling work. It may include loading
+dependencies, establishing connections, or loading a model. Keeping
+resources warm can reduce latency but may increase operating cost.
+
+Data lineage: Data lineage records where data originated and how it was
+transformed. In document retrieval, lineage can connect a chunk to its
+source file, page, paragraph, extraction version, and embedding
+configuration. This helps with audits, debugging, and source citations.
+
+Recall and precision: Recall measures how much of the relevant material
+was retrieved, while precision measures how much of the retrieved
+material is relevant. Increasing the number of retrieved passages can
+improve recall but may reduce precision. Retrieval systems balance both
+according to the task.
+
+END OF EXTENDED TEST DOCUMENT
+
+ADDITIONAL SYSTEM DESIGN AND IMPLEMENTATION NOTES
+
+APPENDIX SECTION 01: MULTI-TENANT APPLICATION DESIGN
+
+A multi-tenant application serves multiple customers from a shared
+software system. Each tenant may represent a company, team, department,
+or individual account. The data model should make tenant ownership
+explicit, and every query that reads or changes tenant-owned records
+must enforce the tenant boundary. A common mistake is to filter a list
+endpoint correctly but forget the same filter in a detail, export,
+search, or background-job path.
+
+Tenant isolation can be implemented with shared tables containing a
+tenant identifier, separate schemas, or separate databases. Shared
+tables are operationally efficient but require disciplined authorization
+and indexing. Separate databases can provide stronger isolation and
+independent backup policies, but increase operational overhead. The
+choice depends on compliance, scale, customer requirements, and the cost
+of managing many database resources.
+
+Background jobs need tenant context too. A queued document-ingestion job
+should carry a trusted tenant and user identifier created by the
+backend, not identifiers copied blindly from an untrusted file or
+request body. Workers should reload authoritative metadata and verify
+that the document belongs to the expected collection before processing
+it. Logs and metrics should avoid leaking one tenant’s content to
+another.
+
+APPENDIX SECTION 02: DOCUMENT VERSIONING AND REPROCESSING
+
+Document versioning records changes to a file over time. A document can
+keep a stable logical identifier while each uploaded revision receives a
+separate version identifier. This makes it possible to show upload
+history, compare checksums, roll back to an earlier version, and explain
+which version produced a retrieved passage.
+
+Reprocessing may be required when the source file changes, the parser is
+improved, chunking settings are updated, or a new embedding model is
+selected. The system should record the processing configuration used for
+each version. Without this information, a developer may not be able to
+explain why two versions of the same document produced different chunks
+or retrieval results.
+
+A safe reprocessing workflow can build a new index version before
+switching queries to it. The application can validate the new chunks and
+vectors, then atomically mark the new version as active. If processing
+fails, the previous version remains available. Old vectors can be
+removed later according to a retention policy rather than being deleted
+before the replacement is ready.
+
+APPENDIX SECTION 03: DATABASE TRANSACTIONS AND THE OUTBOX PATTERN
+
+A distributed workflow often updates a database and publishes a message.
+If the database transaction commits but message publication fails,
+downstream workers never hear about the change. If the message is
+published first and the database transaction later rolls back, workers
+may process an event for a record that does not exist. These failures
+occur because two independent systems cannot usually share one ordinary
+database transaction.
+
+The transactional outbox pattern stores an event in an outbox table in
+the same transaction as the business update. A separate publisher reads
+unsent outbox rows and publishes them to the message broker. After
+publication, it marks the row as sent. The publisher may send the same
+event more than once if it crashes at the wrong moment, so consumers
+should still be idempotent.
+
+The outbox pattern does not make every part of a distributed workflow
+exactly once. Instead, it provides reliable event publication with
+retryable delivery and explicit state. It is useful when a database
+change must reliably trigger work, such as starting ingestion after a
+document record is created. Monitoring old unsent rows helps detect a
+stuck publisher.
+
+APPENDIX SECTION 04: API PAGINATION AND FILTERING
+
+Pagination prevents an API from returning an unbounded number of records
+in one response. Offset pagination uses a page number or offset and is
+simple to understand, but large offsets can become expensive and
+concurrent inserts can shift results between pages. Cursor pagination
+uses a stable position such as a record identifier or timestamp and is
+often more reliable for large or changing datasets.
+
+Filtering and sorting should be explicit and validated. A client may
+request documents belonging to a collection, filter by status, or sort
+by creation time. The backend should allow only known filter fields and
+sort directions rather than interpolating arbitrary user input into SQL.
+Indexes should support common combinations of tenant, collection,
+status, and sort order.
+
+An API response can include the returned items and a cursor for the next
+page. The cursor should be opaque to the client and should not grant
+access to data. Even when a cursor contains encoded values, the server
+must reapply authorization and tenant filters on every page request.
+Pagination is a performance feature, not an authorization mechanism.
+
+APPENDIX SECTION 05: FILE UPLOAD LIFECYCLE
+
+A file upload lifecycle begins with authentication and validation. The
+backend checks that the user may upload to the target collection,
+verifies the allowed file type and maximum size, and creates a document
+record. The file bytes can then be written to local storage or object
+storage. The backend should not mark a document as successfully ingested
+merely because the upload completed.
+
+After storage succeeds, the backend can enqueue an ingestion job and
+return an accepted response containing a document identifier and job
+identifier. The user interface can poll a job-status endpoint or
+subscribe to updates. Status values might include uploaded, queued,
+processing, completed, failed, and cancelled. State transitions should
+be validated so that a late worker response does not accidentally move a
+completed job backwards.
+
+Temporary upload files should be cleaned up after they are safely
+persisted. If the system stores an original file for future
+reprocessing, it should retain that original under a controlled storage
+policy. The ingestion service should read from the durable source and
+use separate temporary paths for extracted or converted content. Cleanup
+must never delete the user’s original document accidentally.
+
+APPENDIX SECTION 06: EMBEDDING BATCHING AND PROVIDER QUOTAS
+
+Embedding APIs commonly accept multiple text inputs in one request.
+Batching reduces request overhead and can improve throughput, but each
+provider imposes limits on the number of inputs, total tokens, or
+request rate. A batch size should therefore be configurable rather than
+hardcoded. The client should preserve input order so each returned
+vector can be attached to the correct chunk.
+
+Suppose a document produces twenty-five chunks and the client uses a
+batch size of sixteen. The embedder can send one request containing
+sixteen texts and a second request containing the remaining nine. This
+is two API requests, not twenty-five separate requests. If the provider
+returns an error for one batch, the client should retry that batch
+according to a bounded retry policy and avoid duplicating successful
+batches unnecessarily.
+
+Provider quotas can change by project, model, and account tier. A
+development system should inspect the active quota dashboard and handle
+rate-limit responses such as HTTP 429. Exponential backoff with jitter
+helps spread retries rather than causing every worker to retry
+simultaneously. A queue can also limit the number of concurrent
+embedding jobs so a large upload does not overwhelm the provider.
+
+APPENDIX SECTION 07: EMBEDDING CONSISTENCY AND INDEX MIGRATION
+
+All vectors searched together must use a compatible embedding space. The
+model identifier alone may not be enough to describe that space;
+dimensions, task type, normalization, and provider-specific settings can
+also matter. The application should save an embedding profile with the
+collection or index so ingestion and query embedding use the same
+configuration.
+
+When a model changes, a migration plan is needed. One approach is to
+create a new vector index for the new profile, re-embed all active
+documents, and validate retrieval quality before switching traffic.
+During migration, the old index can continue serving queries. Once the
+new index is ready, the application changes the active profile and later
+removes the old vectors.
+
+Changing only the output dimensions can also create an incompatible
+index. A 768-dimensional vector cannot be compared directly with a
+3072-dimensional vector using a standard vector distance operation. Even
+if a storage engine allows both fields, queries must target the correct
+field and profile. A migration should not silently mix vectors from
+different configurations.
+
+APPENDIX SECTION 08: RETRIEVAL FILTERS AND ACCESS CONTROL
+
+Retrieval filters constrain search to documents that the requesting user
+is allowed to access. A collection identifier supplied by the browser is
+not proof of ownership. The backend should resolve the authenticated
+user, verify collection membership, and construct the filter from
+trusted database records before querying the vector store.
+
+Filtering can include tenant identifier, collection identifier, document
+status, visibility, and access-control group. The exact fields depend on
+the application’s permission model. Filters should be applied as part of
+the retrieval query where possible, rather than retrieving a broad
+result set and hoping to remove unauthorized records afterward.
+
+Security tests should attempt to access another user’s document by
+changing identifiers, guessing document IDs, or reusing a job ID. The
+same checks are needed for document download, status endpoints, search,
+citations, and exports. A secure upload endpoint does not protect the
+rest of the lifecycle automatically.
+
+APPENDIX SECTION 09: VECTOR STORAGE CHOICES
+
+A vector store manages embeddings and supports similarity search. Some
+systems are specialized vector databases, while relational databases can
+provide vector extensions and metadata filtering. The best choice
+depends on collection size, query volume, filtering needs, operational
+familiarity, backup strategy, and deployment budget.
+
+Local development can use a lightweight vector index to validate the
+ingestion and retrieval pipeline. Production storage should consider
+persistence, concurrent access, backups, index rebuilding, filtering,
+and tenant isolation. The vector store should retain stable identifiers
+that connect each vector to a document, chunk, and source location in
+the application database.
+
+Vector storage is not a replacement for the system of record. The
+relational database can own users, collections, document versions, job
+status, and permissions, while the vector store holds searchable
+representations. If vectors are lost, they may be regenerated from
+retained source documents, but the application should have a clear
+recovery process and know which embedding profile to use.
+
+APPENDIX SECTION 10: JOB STATUS AND PROGRESS REPORTING
+
+Long-running ingestion jobs need a status model that is understandable
+to both the backend and the user interface. A job can move through
+queued, running, completed, failed, or cancelled states. More detailed
+progress can report the current stage, such as downloading, extracting,
+chunking, embedding, or storing. Progress values should be informative
+without pretending that every stage has a perfectly predictable
+duration.
+
+A worker should update status at meaningful checkpoints. If it updates
+the database after every tiny operation, it creates unnecessary write
+load. If it updates only at the end, users may see a job stuck at
+processing even when it is working. Stage transitions and occasional
+progress updates are a useful compromise.
+
+Failure records should include a stable error category, a safe message,
+and diagnostic details for operators. The user-facing message should
+explain what action can be taken, such as uploading a supported file or
+retrying later. Sensitive stack traces, provider credentials, and
+document text should remain in protected logs rather than being returned
+to the browser.
+
+APPENDIX SECTION 11: SYSTEM DESIGN EXAMPLE: KNOWLEDGE BASE
+
+Imagine a team knowledge-base application where users upload technical
+manuals and ask questions about them. The frontend sends an upload
+request to an API. The API checks permissions, stores the original file,
+creates a document record, and enqueues an ingestion job. The job worker
+loads the document metadata and calls a Python ingestion service.
+
+The Python service extracts text, preserves page and paragraph
+provenance, cleans the content, and creates token-aware chunks. It
+calculates a checksum and requests embeddings in batches through
+LiteLLM. The sink stores each chunk, its source locations, metadata,
+embedding profile, and vector. The Node backend records the final job
+and document status.
+
+When a user asks a question, the execution service creates a query
+embedding using the same compatible profile. It searches only the
+collections the user can access, ranks candidate chunks, and sends
+selected evidence to a language model. The answer includes references to
+source documents and page locations. This design separates upload,
+processing, retrieval, and generation while keeping access checks in the
+trusted backend.
+
+APPENDIX SECTION 12: FAILURE SCENARIO: EMBEDDING PROVIDER UNAVAILABLE
+
+Suppose a worker has extracted and chunked a document, but the embedding
+provider becomes unavailable. The worker should record the failed stage
+and a retryable error category. It should not mark the document as fully
+ingested. Depending on the pipeline design, extracted chunks can be
+retained temporarily so a retry does not need to repeat expensive
+parsing.
+
+The retry policy should distinguish provider throttling, temporary
+network errors, invalid credentials, and invalid input. A 429 response
+suggests a quota or rate issue and should trigger backoff. A 401 or 403
+usually requires configuration or permission changes and should not be
+retried repeatedly. A malformed request should be corrected rather than
+sent again unchanged.
+
+After the maximum number of retries, the job can move to a failed state
+and preserve enough information for an operator to investigate. A manual
+retry can create a new attempt linked to the original job. Stable
+document and chunk identifiers help the system avoid duplicate records
+when a previous attempt partially succeeded.
+
+APPENDIX SECTION 13: PERFORMANCE MEASUREMENT FOR INGESTION
+
+Ingestion throughput can be measured as documents or chunks processed
+per minute, but throughput alone does not describe user experience.
+Track time spent in file reading, parsing, cleaning, chunking,
+embedding, and persistence. This breakdown shows whether the bottleneck
+is local CPU, network latency, provider quotas, or database writes.
+
+Batch size and concurrency affect performance in different ways.
+Increasing batch size can reduce the number of network calls but may hit
+per-request token limits. Increasing concurrency can improve utilization
+but may exceed requests-per-minute quotas. A controlled benchmark should
+change one setting at a time and record throughput, error rate, latency,
+and resource use.
+
+Large documents can create memory pressure if the entire file, extracted
+text, all chunks, and all vectors remain in memory simultaneously.
+Streaming extraction or processing documents in bounded batches can
+reduce peak memory. The correct design depends on file sizes and library
+capabilities, so measurements should guide optimization rather than
+premature complexity.
+
+APPENDIX SECTION 14: CONFIGURATION MANAGEMENT
+
+Configuration controls behavior that may differ between development,
+testing, and production. Examples include database URLs, Redis
+connection settings, embedding model names, dimensions, batch sizes,
+timeouts, and storage paths. Configuration should be loaded once at
+application startup, validated, and passed explicitly to components that
+need it.
+
+Secrets such as API keys and database passwords should be injected
+through environment variables or a secret manager. A checked-in example
+file can document required variable names without containing real
+values. The application should fail early with a clear message when a
+required secret is missing rather than failing later during an unrelated
+request.
+
+Configuration changes can affect stored data. Changing an embedding
+model or dimensions is not merely an operational setting; it changes the
+representation used by the vector index. Such settings should be
+versioned and recorded with the data they produced. Runtime
+configuration should not silently reinterpret existing vectors.
+
+END OF APPENDED NOTES

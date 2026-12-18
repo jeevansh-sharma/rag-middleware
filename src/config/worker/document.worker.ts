@@ -54,7 +54,7 @@ const processDocument = async (job: Job<DocumentJobData>) => {
     const payload = {
       user_id: String(userId),
       collection_id: collectionId,
-
+      job_id: job.id,
       source_config: {
         function_name: "local.extract",
       },

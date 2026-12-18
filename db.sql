@@ -282,3 +282,7 @@ CREATE TABLE ingestion_job_documents (
         REFERENCES documents(id)
         ON DELETE CASCADE
 );
+
+ALTER TABLE ingestion_job_documents
+ADD COLUMN original_name VARCHAR(255) NULL
+AFTER document_id;

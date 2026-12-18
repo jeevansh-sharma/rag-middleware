@@ -66,7 +66,8 @@ export const getJobProgress = async (
             chunk_count,
             error,
             started_at,
-            completed_at
+            completed_at,
+            original_name
          FROM ingestion_job_documents
          WHERE job_id = ?
          ORDER BY created_at ASC`,
@@ -115,7 +116,8 @@ export const getJobProgress = async (
             chunk_count: document.chunk_count,
             error: document.error,
             started_at: document.started_at,
-            completed_at: document.completed_at
+            completed_at: document.completed_at,
+            originalName: document.original_name
         };
     });
 
@@ -134,7 +136,7 @@ export const getJobProgress = async (
         created_at: job.created_at,
         started_at: job.started_at,
         completed_at: job.completed_at,
-
+         
         documents: documentProgress
     };
 };

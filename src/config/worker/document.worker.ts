@@ -6,9 +6,10 @@ import pool from "../database";
 
 import path from "node:path";
 import { ResultSetHeader, RowDataPacket } from "mysql2";
+import { updateIngestionJobStatus } from "../helpers/internalIngestion/progressService";
 const PYTHON_INGESTION_URL = "http://localhost:8000/api/v1/ingestion/process";
 const processDocument = async (job: Job<DocumentJobData>) => {
-  const { collectionId, userId } = job.data;
+  const { collectionId, userId, documents} = job.data;
   console.log("Starting document processing...");
   console.log("Job ID:", job.id);
   console.log("User ID:", userId);
@@ -19,25 +20,25 @@ const processDocument = async (job: Job<DocumentJobData>) => {
   //await new Promise((resolve) => setTimeout(resolve, 10000));
   //onsole.log("document processing completed", documentId);
   //await updateDocumentStatus(documentId,userId,"completed");
-  const [collections] = await pool.execute<RowDataPacket[]>(
-    `SELECT id,user_id, status from collections where id = ? and user_id = ?`,
-    [collectionId, userId],
-  );
+  // const [collections] = await pool.execute<RowDataPacket[]>(
+  //   `SELECT id,user_id, status from collections where id = ? and user_id = ?`,
+  //   [collectionId, userId],
+  // );
 
-  if (collections.length === 0) {
-    throw new Error("Collections not found or access denied");
-  }
+  // if (collections.length === 0) {
+  //   throw new Error("Collections not found or access denied");
+  // }
 
-  const [documents] = await pool.execute<DocumentRow[]>(
-    `SELECT id, user_id, collection_id, original_name,
-            stored_name, file_path, mime_type, file_size, status
-     FROM documents
-     WHERE collection_id = ? AND user_id = ?`,
-    [collectionId, userId],
-  );
-  if (documents.length === 0) {
-    throw new Error("No documents found in this collection");
-  }
+  // const [documents] = await pool.execute<DocumentRow[]>(
+  //   `SELECT id, user_id, collection_id, original_name,
+  //           stored_name, file_path, mime_type, file_size, status
+  //    FROM documents
+  //    WHERE collection_id = ? AND user_id = ?`,
+  //   [collectionId, userId],
+  // );
+  // if (documents.length === 0) {
+  //   throw new Error("No documents found in this collection");
+  // }
   await pool.execute(
     `UPDATE collections SET status = 'processing'
      WHERE id = ? AND user_id = ?`,
@@ -61,14 +62,14 @@ const processDocument = async (job: Job<DocumentJobData>) => {
       function_name: "qdrant.store",
       vector_collections: "rag_vectorstore_test",
       documents: documents.map((document) => ({
-        document_id: document.id,
+        document_id: document.documentId,
         protocol: "file",
-        identifier: document.file_path,
+        identifier: document.filePath,
         type: path
-          .extname(document.original_name)
+          .extname(document.originalName)
           .replace(".", "")
           .toLowerCase(),
-        mime_type: document.mime_type,
+        mime_type: document.mimeType,
       })),
     };
     await job.updateProgress(20);
@@ -190,37 +191,72 @@ documentWorker.on("completed", async (job, result) => {
     if (updatedCollection.affectedRows === 0) {
       console.warn(`No document updated for ID: ${job.data.collectionId}`);
     }
-
+    updateIngestionJobStatus(job.id as string)
     console.log(`Job ${job.id} completed and documents updated`);
   } catch (error) {
     console.error("Failed to update document records:", error);
   }
 });
 documentWorker.on("failed", async (job, error) => {
-  if (!job) return;
-  console.error(`Job ${job.id} failed:`, error.message);
-  const maxAttempts = job.opts.attempts ?? 1;
-  if (job.attemptsMade >= maxAttempts) {
-    try {
-      //await updateDocumentStatus(job.data.documentId,job.data.userId,"failed",error.message);
-      //             console.log(
-      //     `Document ${job.data.documentId} marked as failed`
-      // );
-      await pool.execute(
-        `UPDATE documents SET status = 'failed'
-       WHERE collection_id = ? AND user_id = ?`,
-        [job.data.collectionId, job.data.userId],
-      );
+    if (!job) return;
 
-      await pool.execute(
-        `UPDATE collections SET status = 'failed'
-       WHERE id = ? AND user_id = ?`,
-        [job.data.collectionId, job.data.userId],
-      );
-    } catch (dbError) {
-      console.error("Unable to update document failure status:", dbError);
+    console.error(`Job ${job.id} failed:`, error.message);
+
+    const maxAttempts = job.opts.attempts ?? 1;
+
+    // BullMQ may emit failed for intermediate retry attempts.
+    if (job.attemptsMade < maxAttempts) {
+        console.log(
+            `Job ${job.id} will be retried. Attempt: ${job.attemptsMade}/${maxAttempts}`
+        );
+        return;
     }
-  }
+
+    try {
+        const connection = await pool.getConnection();
+
+        try {
+            await connection.beginTransaction();
+
+            // Mark only unfinished documents belonging to this job as failed.
+            await connection.execute(
+                `UPDATE ingestion_job_documents
+                 SET
+                    status = 'failed',
+                    error = ?,
+                    completed_at = NOW(),
+                    updated_at = NOW()
+                 WHERE job_id = ?
+                   AND status IN ('pending', 'processing')`,
+                [error.message, job.id as string]
+            );
+
+            await connection.execute(
+                `UPDATE ingestion_jobs
+                 SET
+                    status = 'failed',
+                    completed_at = NOW(),
+                    updated_at = NOW()
+                 WHERE id = ?`,
+                [job.id as string]
+            );
+
+            await connection.commit();
+        } catch (dbError) {
+            await connection.rollback();
+            throw dbError;
+        } finally {
+            connection.release();
+        }
+
+        console.log(`Job ${job.id} permanently marked as failed`);
+
+    } catch (dbError) {
+        console.error(
+            "Unable to update ingestion job failure status:",
+            dbError
+        );
+    }
 });
 
 documentWorker.on("error", (error) => {

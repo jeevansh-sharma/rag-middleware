@@ -166,6 +166,7 @@ CREATE TABLE collections (
         'queued',
         'processing',
         'completed',
+        'partially_completed'
         'failed'
     ) NOT NULL DEFAULT 'created',
 
@@ -203,3 +204,81 @@ ADD COLUMN ingested_at DATETIME NULL;
 
 ALTER TABLE documents
 ADD COLUMN ingestion_error TEXT NULL;
+
+ALTER TABLE documents
+ADD COLUMN current_stage VARCHAR(30) NULL;
+
+ALTER TABLE documents
+ADD COLUMN ingestion_stages JSON NULL;
+
+
+CREATE TABLE ingestion_jobs (
+    id VARCHAR(36) PRIMARY KEY,
+    user_id VARCHAR(36) NOT NULL,
+    collection_id VARCHAR(36) NOT NULL,
+
+    status ENUM(
+        'queued',
+        'processing',
+        'completed',
+        'partially_completed',
+        'failed',
+        'cancelled'
+    ) NOT NULL DEFAULT 'queued',
+
+    total_documents INT NOT NULL DEFAULT 0,
+
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    started_at TIMESTAMP NULL,
+    completed_at TIMESTAMP NULL,
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+        ON UPDATE CURRENT_TIMESTAMP,
+
+    INDEX idx_jobs_user (user_id),
+    INDEX idx_jobs_collection (collection_id)
+);
+
+CREATE TABLE ingestion_job_documents (
+    id BIGINT AUTO_INCREMENT PRIMARY KEY,
+
+    job_id VARCHAR(36) NOT NULL,
+    document_id VARCHAR(36) NOT NULL,
+
+    status ENUM(
+        'pending',
+        'processing',
+        'completed',
+        'failed',
+        'skipped'
+    ) NOT NULL DEFAULT 'pending',
+
+    current_stage VARCHAR(30) NULL,
+
+    ingestion_stages JSON NULL,
+
+    checksum CHAR(64) NULL,
+    chunk_count INT NULL,
+
+    error TEXT NULL,
+
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    started_at TIMESTAMP NULL,
+    completed_at TIMESTAMP NULL,
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+        ON UPDATE CURRENT_TIMESTAMP,
+
+    UNIQUE KEY unique_job_document (job_id, document_id),
+
+    INDEX idx_job_documents_job (job_id),
+    INDEX idx_job_documents_document (document_id),
+
+    CONSTRAINT fk_job_documents_job
+        FOREIGN KEY (job_id)
+        REFERENCES ingestion_jobs(id)
+        ON DELETE CASCADE,
+
+    CONSTRAINT fk_job_documents_document
+        FOREIGN KEY (document_id)
+        REFERENCES documents(id)
+        ON DELETE CASCADE
+);

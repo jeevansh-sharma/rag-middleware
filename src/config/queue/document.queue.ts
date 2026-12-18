@@ -1,9 +1,26 @@
  import {Queue} from "bullmq";
 import redisConnection from "../redis"
 
-export interface DocumentJobData{
-    userId : number;
+export interface DocumentData {
+ documentId: string;
+        filePath: string;
+        originalName: string;
+        mimeType: string;
+        size: number;
+}
+export interface DocumentJobData {
+    userId: number;
     collectionId: string;
+
+    documents: DocumentData[];
+
+    sourceConfig: {
+        functionName: string;
+        [key: string]: unknown;
+    };
+
+    functionName: string;
+    vectorCollections: string;
 }
 
 export const documentQueue = new Queue<DocumentJobData>("document-processing",{

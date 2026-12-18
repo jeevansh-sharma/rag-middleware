@@ -1,8 +1,11 @@
 import { Router } from "express";
 
 import { authenticate, AuthenticatedRequest } from "../../middleware/authMiddleware";
-import { documentQueue } from "../../config/queue/document.queue";
+import { DocumentData, documentQueue } from "../../config/queue/document.queue";
 import { addDocumentProcessingJob } from "../../config/queue/document.proucer";
+import pool from "../../config/database";
+import { DocumentRow } from "../../config/helpers/documents/documentHelpter";
+import { getJobProgressController } from "../../controllers/job.controller";
 
 const router = Router();
 
@@ -21,10 +24,23 @@ router.post(
           message: "Collection ID is required",
         });
       }
-    console.log("procesing start") 
-      const job = await addDocumentProcessingJob({userId,collectionId: collectionId1})
+     console.log("procesing start") 
+      const [rows] = await pool.execute<DocumentRow[]>(`select * from documents where user_id = ? and collection_id = ?`,[userId, collectionId])
+      const documentData: DocumentData[] = rows.map((document) => ({
+          documentId : document.id,
+          filePath: document.file_path,
+          originalName: document.original_name,
+          mimeType: document.mime_type,
+          size: document.file_size,
+      }))
+      const sourceConfig = {
+        functionName: "local.extract"
+      }
+      const functionName = "qdrant.store"
+      const vectorCollections = "rag_documents_test"
+      const job = await addDocumentProcessingJob({userId,collectionId: collectionId1,documents: documentData,sourceConfig, functionName, vectorCollections})
 
-      return res.status(202).json({
+    return res.status(202).json({
         success: true,
         message: "Ingestion job successfully queued",
         data: {
@@ -39,35 +55,6 @@ router.post(
   }
 );
 
-router.get("/jobs/:jobId", async (req, res, next) => {
-  try {
-    const { jobId } = req.params;
-
-    const job = await documentQueue.getJob(jobId);
-
-    if (!job) {
-      return res.status(404).json({
-        success: false,
-        message: "Ingestion job not found",
-      });
-    }
-
-    const state = await job.getState();
-
-    return res.status(200).json({
-      success: true,
-      data: {
-        jobId: job.id,
-        collectionId: job.data.collectionId,
-        status: state,
-        progress: job.progress,
-        result: job.returnvalue ?? null,
-        failedReason: job.failedReason || null,
-      },
-    });
-  } catch (error) {
-    next(error);
-  }
-});
+router.get("/jobs/:jobId", authenticate,getJobProgressController);
 
 export default router;

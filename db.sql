@@ -200,3 +200,6 @@ ALTER TABLE documents
 ADD COLUMN checksum VARCHAR(64) NULL,
 ADD COLUMN chunk_count INT DEFAULT 0,
 ADD COLUMN ingested_at DATETIME NULL;
+
+ALTER TABLE documents
+ADD COLUMN ingestion_error TEXT NULL;

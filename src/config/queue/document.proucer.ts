@@ -22,9 +22,9 @@ export const addDocumentProcessingJob = async(data: DocumentJobData) => {
       for(const document of data.documents){
          await connection.execute(
                 `INSERT INTO ingestion_job_documents
-                    (job_id, document_id, status)
-                 VALUES (?, ?, 'pending')`,
-                [jobId, document.documentId]
+                    (job_id, document_id,original_name,status)
+                 VALUES (?, ?,?,'pending')`,
+                [jobId, document.documentId, document.originalName]
             );
       }
       await connection.commit();

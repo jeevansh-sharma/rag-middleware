@@ -69,6 +69,8 @@ const processDocument = async (job: Job<DocumentJobData>) => {
           .replace(".", "")
           .toLowerCase(),
         mime_type: document.mimeType,
+        checksum: document.checksum,
+        status: document.status
       })),
     };
     await job.updateProgress(20);

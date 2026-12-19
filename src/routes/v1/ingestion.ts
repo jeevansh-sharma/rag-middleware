@@ -32,13 +32,15 @@ router.post(
           originalName: document.original_name,
           mimeType: document.mime_type,
           size: document.file_size,
+          checksum: document.checksum,
+          status: document.status
       }))
       const sourceConfig = {
         functionName: "local.extract"
       }
       const functionName = "qdrant.store"
       const vectorCollections = "rag_documents_test"
-      const job = await addDocumentProcessingJob({userId,collectionId: collectionId1,documents: documentData,sourceConfig, functionName, vectorCollections})
+      const job = await addDocumentProcessingJob({userId,collectionId: collectionId1,documents: documentData,sourceConfig, functionName, vectorCollections })
 
     return res.status(202).json({
         success: true,

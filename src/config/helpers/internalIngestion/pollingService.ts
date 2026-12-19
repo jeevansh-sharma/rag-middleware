@@ -23,6 +23,7 @@ interface IngestionJobDocumentRow extends RowDataPacket {
     error: string | null;
     started_at: Date | null;
     completed_at: Date | null;
+    skipped: boolean;
 }
 
 export const getJobProgress = async (
@@ -67,7 +68,8 @@ export const getJobProgress = async (
             error,
             started_at,
             completed_at,
-            original_name
+            original_name,
+            skipped
          FROM ingestion_job_documents
          WHERE job_id = ?
          ORDER BY created_at ASC`,
@@ -92,7 +94,7 @@ export const getJobProgress = async (
     ).length;
 
     const skipped = documents.filter(
-        doc => doc.status === "skipped"
+        doc => doc.skipped === true
     ).length;
 
     // 4. Format document progress.
@@ -109,8 +111,9 @@ export const getJobProgress = async (
 
         return {
             document_id: document.document_id,
-            status: document.status,
+            status:  document.status,
             current_stage: document.current_stage,
+            skipped: document.skipped,
             stages: stages ?? {},
             checksum: document.checksum,
             chunk_count: document.chunk_count,

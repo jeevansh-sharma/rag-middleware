@@ -7,6 +7,9 @@ export interface DocumentData {
         originalName: string;
         mimeType: string;
         size: number;
+
+    checksum: string;
+    status: string;
 }
 export interface DocumentJobData {
     userId: number;
@@ -18,7 +21,6 @@ export interface DocumentJobData {
         functionName: string;
         [key: string]: unknown;
     };
-
     functionName: string;
     vectorCollections: string;
 }

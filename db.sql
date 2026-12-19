@@ -286,3 +286,6 @@ CREATE TABLE ingestion_job_documents (
 ALTER TABLE ingestion_job_documents
 ADD COLUMN original_name VARCHAR(255) NULL
 AFTER document_id;
+
+ALTER TABLE ingestion_job_documents
+ADD COLUMN skipped BOOLEAN NOT NULL DEFAULT FALSE;

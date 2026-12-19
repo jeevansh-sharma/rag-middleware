@@ -20,6 +20,7 @@ const VALID_STAGE_STATUSES = [
     "processing",
     "completed",
     "failed",
+    "skipped"
 ];
 
 export const validateProgressEvent = (

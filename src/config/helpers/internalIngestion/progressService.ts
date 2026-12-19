@@ -27,7 +27,7 @@ interface ProgressEvent {
     stage_status: StageStatus | null;
 
     stages: Record<IngestionStage, StageStatus>;
-
+    skipped: boolean;
     chunk_count?: number | null;
     checksum?: string | null;
     error?: string | null;
@@ -275,9 +275,11 @@ export const updateJobDocumentProgress = async (
     documentId: string,
     event: ProgressEvent
 ) => {
+    console.log("skipeed testing", event.skipped)
     const [result] = await pool.execute<ResultSetHeader>(
         `UPDATE ingestion_job_documents
          SET
+             skipped = ?,
              status = ?,
              current_stage = ?,
              ingestion_stages = ?,
@@ -298,6 +300,7 @@ export const updateJobDocumentProgress = async (
          WHERE job_id = ?
            AND document_id = ?`,
         [
+            event.skipped,
             event.status,
             event.current_stage,
             JSON.stringify(event.stages),
@@ -510,21 +513,19 @@ export const updateIngestionDocumentFailedBasedOnJobStatus = async(job: any, err
             await connection.execute(
                 `UPDATE documents
                  SET status = ?,
-                     checksum = COALESCE(?, checksum)
+                     checksum = ?
                  WHERE id = ?
                    AND user_id = ?
                    AND collection_id = ?
                    AND NOT (
                        status = 'completed'
-                       AND checksum <=> ?
                    )`,
                 [
                     document.status,
                     document.checksum,
                     document.document_id,
                     job.data.userId,
-                    job.data.collectionId,
-                    document.checksum
+                    job.data.collectionId
                 ]
             );
         }

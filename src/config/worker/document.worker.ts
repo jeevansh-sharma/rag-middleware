@@ -5,8 +5,7 @@ import { DocumentRow } from "../helpers/documents/documentHelpter";
 import pool from "../database";
 
 import path from "node:path";
-import { ResultSetHeader, RowDataPacket } from "mysql2";
-import { updateIngestionJobStatus } from "../helpers/internalIngestion/progressService";
+import { updateIngestionDocumentBasedOnJobStatus, updateIngestionDocumentFailedBasedOnJobStatus, updateIngestionJobStatus } from "../helpers/internalIngestion/progressService";
 const PYTHON_INGESTION_URL = "http://localhost:8000/api/v1/ingestion/process";
 const processDocument = async (job: Job<DocumentJobData>) => {
   const { collectionId, userId, documents} = job.data;
@@ -39,17 +38,17 @@ const processDocument = async (job: Job<DocumentJobData>) => {
   // if (documents.length === 0) {
   //   throw new Error("No documents found in this collection");
   // }
-  await pool.execute(
-    `UPDATE collections SET status = 'processing'
-     WHERE id = ? AND user_id = ?`,
-    [collectionId, userId],
-  );
+  // await pool.execute(
+  //   `UPDATE collections SET status = 'processing'
+  //    WHERE id = ? AND user_id = ?`,
+  //   [collectionId, userId],
+  // );
 
-  await pool.execute(
-    `UPDATE documents SET status = 'processing'
-     WHERE collection_id = ? AND user_id = ?`,
-    [collectionId, userId],
-  );
+  // await pool.execute(
+  //   `UPDATE documents SET status = 'processing'
+  //    WHERE collection_id = ? AND user_id = ?`,
+  //   [collectionId, userId],
+  // );
 
   try {
     const payload = {
@@ -101,7 +100,7 @@ const processDocument = async (job: Job<DocumentJobData>) => {
     //    WHERE id = ? AND user_id = ?`,
     //   [collectionId, userId]
     // );
-
+    await updateIngestionDocumentBasedOnJobStatus(job.id as string,job.data.userId,job.data.collectionId);
     await job.updateProgress(100);
     return {
       collectionId,
@@ -109,17 +108,7 @@ const processDocument = async (job: Job<DocumentJobData>) => {
       ingestionResult: result,
     };
   } catch (error) {
-    await pool.execute(
-      `UPDATE documents SET status = 'failed'
-       WHERE collection_id = ? AND user_id = ?`,
-      [collectionId, userId],
-    );
-
-    await pool.execute(
-      `UPDATE collections SET status = 'failed'
-       WHERE id = ? AND user_id = ?`,
-      [collectionId, userId],
-    );
+    console.log("python ingestion request failed: ",error)
 
     throw error;
   }
@@ -151,47 +140,46 @@ documentWorker.on("completed", async (job, result) => {
     console.log("Checksum:", document.checksum);
   }
   try {
-    const documents = result.ingestionResult.data.documents;
+    
+    // for (const document of documents) {
+    //   const query = `
+    //             UPDATE documents
+    //             SET
+    //                 checksum = ?,
+    //                 status = ?,
+    //                 chunk_count = ?,
+    //                 ingested_at = NOW(),
+    //                 updated_at = NOW()
+    //             WHERE
+    //                 id = ?
+    //                 AND user_id = ?
+    //                 AND collection_id = ?
+    //         `;
 
-    for (const document of documents) {
-      const query = `
-                UPDATE documents
-                SET
-                    checksum = ?,
-                    status = ?,
-                    chunk_count = ?,
-                    ingested_at = NOW(),
-                    updated_at = NOW()
-                WHERE
-                    id = ?
-                    AND user_id = ?
-                    AND collection_id = ?
-            `;
+    //   const values = [
+    //     document.checksum,
+    //     document.status,
+    //     document.chunk_count,
+    //     document.document_id,
+    //     job.data.userId,
+    //     job.data.collectionId,
+    //   ];
 
-      const values = [
-        document.checksum,
-        document.status,
-        document.chunk_count,
-        document.document_id,
-        job.data.userId,
-        job.data.collectionId,
-      ];
+    //   const [updateResult] = await pool.execute<ResultSetHeader>(query, values);
 
-      const [updateResult] = await pool.execute<ResultSetHeader>(query, values);
-
-      if (updateResult.affectedRows === 0) {
-        console.warn(`No document updated for ID: ${document.document_id}`);
-      }
-    }
-    const [updatedCollection] = await pool.execute<ResultSetHeader>(
-      `UPDATE collections SET status = ?
-       WHERE id = ? AND user_id = ?`,
-      [result.ingestionResult.data.status,job.data.collectionId, job.data.userId],
-    );
-    if (updatedCollection.affectedRows === 0) {
-      console.warn(`No document updated for ID: ${job.data.collectionId}`);
-    }
-    updateIngestionJobStatus(job.id as string)
+    //   if (updateResult.affectedRows === 0) {
+    //     console.warn(`No document updated for ID: ${document.document_id}`);
+    //   }
+    // }
+    // const [updatedCollection] = await pool.execute<ResultSetHeader>(
+    //   `UPDATE collections SET status = ?
+    //    WHERE id = ? AND user_id = ?`,
+    //   [result.ingestionResult.data.status,job.data.collectionId, job.data.userId],
+    // );
+    // if (updatedCollection.affectedRows === 0) {
+    //   console.warn(`No document updated for ID: ${job.data.collectionId}`);
+    // }
+    await updateIngestionJobStatus(job.id as string)
     console.log(`Job ${job.id} completed and documents updated`);
   } catch (error) {
     console.error("Failed to update document records:", error);
@@ -212,51 +200,7 @@ documentWorker.on("failed", async (job, error) => {
         return;
     }
 
-    try {
-        const connection = await pool.getConnection();
-
-        try {
-            await connection.beginTransaction();
-
-            // Mark only unfinished documents belonging to this job as failed.
-            await connection.execute(
-                `UPDATE ingestion_job_documents
-                 SET
-                    status = 'failed',
-                    error = ?,
-                    completed_at = NOW(),
-                    updated_at = NOW()
-                 WHERE job_id = ?
-                   AND status IN ('pending', 'processing')`,
-                [error.message, job.id as string]
-            );
-
-            await connection.execute(
-                `UPDATE ingestion_jobs
-                 SET
-                    status = 'failed',
-                    completed_at = NOW(),
-                    updated_at = NOW()
-                 WHERE id = ?`,
-                [job.id as string]
-            );
-
-            await connection.commit();
-        } catch (dbError) {
-            await connection.rollback();
-            throw dbError;
-        } finally {
-            connection.release();
-        }
-
-        console.log(`Job ${job.id} permanently marked as failed`);
-
-    } catch (dbError) {
-        console.error(
-            "Unable to update ingestion job failure status:",
-            dbError
-        );
-    }
+    await updateIngestionDocumentFailedBasedOnJobStatus(job,error)
 });
 
 documentWorker.on("error", (error) => {

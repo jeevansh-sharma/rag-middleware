@@ -1,6 +1,8 @@
 
 import { RowDataPacket, ResultSetHeader } from "mysql2/promise";
 import pool from "../../database";
+import { stat } from "node:fs";
+import { connect } from "node:http2";
 
 
 type DocumentStatus = "processing" | "completed" | "failed";
@@ -35,12 +37,19 @@ interface ProgressEvent {
 interface DocumentRow extends RowDataPacket {
     id: string;
     status: string;
+    checksum?: string | null;
 }
 export interface JobDocumentRow extends RowDataPacket {
     id: number;
     job_id: string;
     document_id: string;
     status: string;
+    error: string;
+}
+export interface JobDocumentIngestionRow extends RowDataPacket {
+    document_id : string;
+    status: string;
+    checksum: string;
 }
 export class ProgressServiceError extends Error {
     constructor(
@@ -373,3 +382,209 @@ export const updateIngestionJobStatus = async (jobId: string) => {
         status
     };
 };
+
+export const updateIngestionDocumentBasedOnJobStatus = async (jobId: string, userId: number, collectionId: string) =>{
+    
+    const connection = await pool.getConnection()
+    try{
+        await connection.beginTransaction()
+
+        const [JobRows] = await connection.execute<JobDocumentIngestionRow[]>(
+        `select document_id, status, checksum, error from ingestion_job_documents where job_id = ?`,[jobId]
+    )
+    const [documentRows] = await connection.execute<DocumentRow[]>(
+        `select id, status, checksum from documents where  user_id = ? and collection_id = ?`,[
+            userId, collectionId
+        ]
+    )
+            const documentMap = new Map(
+    documentRows.map(document => [document.id, document])
+    );
+    const statusJobMap = new Map<string,number>()
+
+    for(const jobDocument of JobRows){
+       const existingDocument = documentMap.get(jobDocument.document_id)
+       console.log(existingDocument?.status, "status of existing document")
+       console.log(existingDocument?.checksum,"  ",jobDocument?.checksum, "status checks")
+       if(!existingDocument){
+        continue;
+       }
+       if(jobDocument.checksum !== null && existingDocument.checksum == jobDocument.checksum && existingDocument.status == "completed"){
+        console.log(
+            `Skipping document ${jobDocument.document_id}: checksum unchanged`
+        );
+        statusJobMap.set(existingDocument.status, (statusJobMap.get(existingDocument.status) ?? 0) + 1)
+        continue;
+       }
+       await connection.execute(
+        `update documents set status = ?, checksum = COALESCE(?,checksum) where id = ?
+         and user_id = ? and collection_id = ?
+        `,[jobDocument.status,jobDocument.checksum, jobDocument.document_id, userId,collectionId]
+       )
+       statusJobMap.set(jobDocument.status, (statusJobMap.get(jobDocument.status) ?? 0) + 1)
+    }
+    const completed = statusJobMap.get("completed")
+    const failed = statusJobMap.get("failed")
+    const processing = statusJobMap.get("processing") ?? 0
+    const uploaded = statusJobMap.get("uploaded") ?? 0
+    let updatedCollection
+    if(completed === documentRows.length){
+        [updatedCollection] = await connection.execute<ResultSetHeader>(
+      `UPDATE collections SET status = ?
+       WHERE id = ? AND user_id = ?`,
+      ['completed',collectionId ,userId],
+    );
+    }
+    else if(failed === documentRows.length){
+         [updatedCollection] = await connection.execute<ResultSetHeader>(
+      `UPDATE collections SET status = ?
+       WHERE id = ? AND user_id = ?`,
+      ['failed',collectionId ,userId],
+    );
+    }
+    else if(processing > 0){
+          [updatedCollection] = await connection.execute<ResultSetHeader>(
+      `UPDATE collections SET status = ?
+       WHERE id = ? AND user_id = ?`,
+      ['processing',collectionId ,userId],
+    );
+    }
+    else if(uploaded > 0){
+          [updatedCollection] = await connection.execute<ResultSetHeader>(
+      `UPDATE collections SET status = ?
+       WHERE id = ? AND user_id = ?`,
+      ['queued',collectionId ,userId],
+          );
+    }
+    else{
+         [updatedCollection] = await connection.execute<ResultSetHeader>(
+      `UPDATE collections SET status = ?
+       WHERE id = ? AND user_id = ?`,
+      ['partially_completed',collectionId ,userId],
+    );
+    }
+
+    if(updatedCollection.affectedRows > 0){
+        console.log("status was updated")
+    }
+    await connection.commit()
+
+    }catch(error) {
+        await connection.rollback();
+        throw error
+    }finally{
+        connection.release()
+    }
+
+
+}
+
+export const updateIngestionDocumentFailedBasedOnJobStatus = async(job: any, error: any) =>{
+     const connection = await pool.getConnection();
+
+    try {
+        await connection.beginTransaction();
+
+        // 1. Mark unfinished job documents as failed.
+        await connection.execute(
+            `UPDATE ingestion_job_documents
+             SET status = 'failed',
+                 error = ?,
+                 completed_at = NOW(),
+                 updated_at = NOW()
+             WHERE job_id = ?
+               AND status IN ('pending', 'processing')`,
+            [error.message, job.id]
+        );
+
+        // 2. Fetch final document results for this job.
+        const [jobDocuments] = await connection.execute(
+            `SELECT document_id, status, checksum
+             FROM ingestion_job_documents
+             WHERE job_id = ?`,
+            [job.id]
+        );
+
+        // 3. Update corresponding documents.
+        for (const document of jobDocuments as JobDocumentIngestionRow[]) {
+            await connection.execute(
+                `UPDATE documents
+                 SET status = ?,
+                     checksum = COALESCE(?, checksum)
+                 WHERE id = ?
+                   AND user_id = ?
+                   AND collection_id = ?
+                   AND NOT (
+                       status = 'completed'
+                       AND checksum <=> ?
+                   )`,
+                [
+                    document.status,
+                    document.checksum,
+                    document.document_id,
+                    job.data.userId,
+                    job.data.collectionId,
+                    document.checksum
+                ]
+            );
+        }
+
+        // 4. Update ingestion job status.
+        await connection.execute(
+            `UPDATE ingestion_jobs
+             SET status = 'failed',
+                 completed_at = NOW(),
+                 updated_at = NOW()
+             WHERE id = ?`,
+            [job.id]
+        );
+
+        // 5. Aggregate collection document statuses.
+        const [statusRows] = await connection.execute(
+            `SELECT
+                COUNT(*) AS total,
+                SUM(status = 'completed') AS completed,
+                SUM(status = 'failed') AS failed
+             FROM documents
+             WHERE user_id = ?
+               AND collection_id = ?`,
+            [job.data.userId, job.data.collectionId]
+        );
+
+        const counts = (statusRows as any[])[0];
+
+        let collectionStatus: string;
+
+        if (Number(counts.completed) === Number(counts.total)) {
+            collectionStatus = "completed";
+        } else if (Number(counts.failed) === Number(counts.total)) {
+            collectionStatus = "failed";
+        } else {
+            collectionStatus = "partially_completed";
+        }
+
+        // 6. Update collection.
+        await connection.execute(
+            `UPDATE collections
+             SET status = ?
+             WHERE id = ?
+               AND user_id = ?`,
+            [
+                collectionStatus,
+                job.data.collectionId,
+                job.data.userId
+            ]
+        );
+
+        await connection.commit();
+
+        console.log(`Ingestion job ${job.id} finally failed.`);
+
+    } catch (err) {
+        await connection.rollback();
+        console.error("Failed to reconcile ingestion job:", err);
+        throw err;
+    } finally {
+        connection.release();
+    }
+}
